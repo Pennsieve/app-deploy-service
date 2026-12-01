@@ -21,13 +21,17 @@
 #   BUILD_TARGET     optional; the Dockerfile stage to build (default: the last)
 #   DOCKERFILE       optional; the Dockerfile's path in the repository
 #                    (default: Dockerfile)
+#   LAMBDA_STEP_RUNTIME_REGISTRY, LAMBDA_STEP_RUNTIME_VERSION
+#                    optional; the Lambda step runtime's layer image is
+#                    <registry>/pennsieve/lambda-step-runtime:<version> (the
+#                    CodeBuild project reads the version from SSM per build).
+#                    Both set, the built stage gets the runtime binary and the
+#                    label that marks it, <version> (below). Its registry is
+#                    logged in to.
 #   LAMBDA_STEP_RUNTIME_IMAGE
-#                    optional; the Lambda step runtime's layer image,
-#                    <registry>/pennsieve/lambda-step-runtime:<version>. Set,
-#                    the built stage gets the runtime binary and the label
-#                    that marks it (below). Its registry is logged in to.
-#   LAMBDA_STEP_RUNTIME_VERSION
-#                    optional; the label's value (default: the image's tag)
+#                    optional; the layer image itself, instead of the two
+#                    above (the label's value is then LAMBDA_STEP_RUNTIME_VERSION
+#                    or the image's tag)
 #   VARIANT          optional; the app variant this build makes, for the log
 #   GIT_TOKEN        optional; token for a private GitHub repo
 #   BUILD_PLATFORM   optional; default linux/amd64 (what the runners run)
@@ -67,6 +71,10 @@ case "$url" in
   *) url="${url%/}.git" ;;
 esac
 CONTEXT="$url$fragment"
+
+if [ -z "${LAMBDA_STEP_RUNTIME_IMAGE:-}" ] && [ -n "${LAMBDA_STEP_RUNTIME_REGISTRY:-}" ] && [ -n "${LAMBDA_STEP_RUNTIME_VERSION:-}" ]; then
+  LAMBDA_STEP_RUNTIME_IMAGE="$LAMBDA_STEP_RUNTIME_REGISTRY/pennsieve/lambda-step-runtime:$LAMBDA_STEP_RUNTIME_VERSION"
+fi
 
 # --- registry credentials and buildkitd (buildkitd.sh) --------------------
 # shellcheck source=buildkitd.sh
