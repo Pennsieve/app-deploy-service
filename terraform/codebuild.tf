@@ -317,6 +317,8 @@ data "aws_iam_policy_document" "image_builder" {
         "ecr:BatchCheckLayerAvailability",
         "ecr:BatchGetImage",
         "ecr:GetDownloadUrlForLayer",
+        # The version "latest": build.sh lists the tags for the newest release.
+        "ecr:ListImages",
       ]
       resources = [local.lambda_step_runtime_arn]
     }
@@ -334,10 +336,12 @@ data "aws_iam_policy_document" "image_builder" {
 }
 
 # The Lambda step runtime version every build adds (docs/builds.md). Terraform
-# only creates it, from lambda_step_runtime_version; a bump is a put-parameter
-# (the layer image must be in the registry first), picked up by the next build:
+# only creates it, from lambda_step_runtime_version. "latest" = the newest
+# release in the registry at each build (build.sh); a version pins it. Change
+# it with put-parameter (a pinned image must be in the registry first),
+# picked up by the next build:
 #   aws ssm put-parameter --name /<env>/app-deploy-service/lambda-step-runtime-version \
-#     --type String --overwrite --value vX.Y.Z
+#     --type String --overwrite --value latest   # or vX.Y.Z
 resource "aws_ssm_parameter" "lambda_step_runtime_version" {
   count = local.use_lambda_step_runtime ? 1 : 0
 

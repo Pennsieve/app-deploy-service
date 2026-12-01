@@ -180,21 +180,28 @@ app needs no Lambda-specific code. A node refuses to run an image without the
 label on Lambda ("rebuild the app").
 
 - The SSM parameter `/<env>/app-deploy-service/lambda-step-runtime-version`
-  names the provisioner release whose layer image,
+  is `latest` or names the provisioner release whose layer image,
   `<registry>/pennsieve/lambda-step-runtime:<version>` in pennsieve-cc ECR
   (`lambda_step_runtime_registry`), is used. The CodeBuild project reads it
   into `LAMBDA_STEP_RUNTIME_VERSION` when each build starts, and build.sh
   composes the image from it and `LAMBDA_STEP_RUNTIME_REGISTRY`. Terraform
   creates the parameter from `lambda_step_runtime_version` and then ignores
   its value; that variable empty (the default), there is no parameter and
-  images are built without the runtime. Bump it when the provisioner
-  releases a new runtime, once the layer image for that version is in the
-  registry (a build whose `COPY --from` names a missing image fails); no
-  terraform apply, the next build uses it:
+  images are built without the runtime.
+
+  `latest` (the usual setting): each build lists the repository's tags
+  (`ecr:ListImages`) and uses the newest release, vX.Y.Z, never an rc. A
+  provisioner release reaches the next build once its layer image is in the
+  registry (in clin, once ECR replication has copied it), with nothing to
+  change. A build fails if no release can be listed.
+
+  A version pins the runtime, e.g. to hold a release back; the layer image
+  for it must be in the registry (a build whose `COPY --from` names a missing
+  image fails). No terraform apply either way, the next build uses it:
 
   ```
   aws ssm put-parameter --name /<env>/app-deploy-service/lambda-step-runtime-version \
-    --type String --overwrite --value vX.Y.Z
+    --type String --overwrite --value vX.Y.Z   # or latest
   ```
 
   Images already built keep the version they were built with, which the node
