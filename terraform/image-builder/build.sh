@@ -25,6 +25,8 @@
 #                    optional; the Lambda step runtime's layer image is
 #                    <registry>/pennsieve/lambda-step-runtime:<version> (the
 #                    CodeBuild project reads the version from SSM per build).
+#                    VERSION "latest" uses the newest vX.Y.Z tag in the
+#                    repository at the time of the build (ecr:ListImages).
 #                    Both set, the built stage gets the runtime binary and the
 #                    label that marks it, <version> (below). Its registry is
 #                    logged in to.
@@ -73,6 +75,20 @@ esac
 CONTEXT="$url$fragment"
 
 if [ -z "${LAMBDA_STEP_RUNTIME_IMAGE:-}" ] && [ -n "${LAMBDA_STEP_RUNTIME_REGISTRY:-}" ] && [ -n "${LAMBDA_STEP_RUNTIME_VERSION:-}" ]; then
+  # "latest": the newest release (vX.Y.Z, never an rc) in the runtime's
+  # repository, looked up now, so a provisioner release reaches the next build
+  # without a parameter change. Its registry is <account>.dkr.ecr.<region>...
+  if [ "$LAMBDA_STEP_RUNTIME_VERSION" = latest ]; then
+    runtime_account=$(echo "$LAMBDA_STEP_RUNTIME_REGISTRY" | cut -d. -f1)
+    runtime_region=$(echo "$LAMBDA_STEP_RUNTIME_REGISTRY" | cut -d. -f4)
+    runtime_tags=$(aws ecr list-images --region "$runtime_region" --registry-id "$runtime_account" \
+      --repository-name pennsieve/lambda-step-runtime --filter tagStatus=TAGGED \
+      --query 'imageIds[].imageTag' --output text) ||
+      die "listing the Lambda step runtime's releases in $LAMBDA_STEP_RUNTIME_REGISTRY failed"
+    LAMBDA_STEP_RUNTIME_VERSION=$(printf '%s\n' $runtime_tags | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+    [ -n "$LAMBDA_STEP_RUNTIME_VERSION" ] || die "no Lambda step runtime release in $LAMBDA_STEP_RUNTIME_REGISTRY"
+    log "Lambda step runtime: latest release is $LAMBDA_STEP_RUNTIME_VERSION"
+  fi
   LAMBDA_STEP_RUNTIME_IMAGE="$LAMBDA_STEP_RUNTIME_REGISTRY/pennsieve/lambda-step-runtime:$LAMBDA_STEP_RUNTIME_VERSION"
 fi
 
