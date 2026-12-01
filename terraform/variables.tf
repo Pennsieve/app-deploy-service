@@ -164,6 +164,11 @@ variable "image_builder_allowed_domains" {
 # layer image, <registry>/pennsieve/lambda-step-runtime:<version>, is copied
 # into the built stage. Empty: images are built without it, and compute nodes
 # refuse to run them on Lambda.
+# Only the initial value of the SSM parameter
+# /<env>/<service>/lambda-step-runtime-version (codebuild.tf), which builds
+# read: later bumps are an `aws ssm put-parameter`, and changing this
+# variable does not change the parameter. Emptying it turns the runtime off
+# (the parameter is deleted).
 variable "lambda_step_runtime_version" {
   type    = string
   default = ""

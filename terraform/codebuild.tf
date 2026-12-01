@@ -34,9 +34,12 @@ locals {
 
   use_dockerhub_cache = local.use_codebuild && var.image_builder_dockerhub_cache
 
-  # The Lambda step runtime's layer image (variables.tf), "" for none.
-  lambda_step_runtime_image = var.lambda_step_runtime_version != "" ? "${var.lambda_step_runtime_registry}/pennsieve/lambda-step-runtime:${var.lambda_step_runtime_version}" : ""
-  lambda_step_runtime_arn   = "arn:aws:ecr:${split(".", var.lambda_step_runtime_registry)[3]}:${split(".", var.lambda_step_runtime_registry)[0]}:repository/pennsieve/lambda-step-runtime"
+  # The Lambda step runtime (variables.tf): on when a version is set. The
+  # version each build uses is the SSM parameter's current value, so build.sh
+  # composes the layer image, <registry>/pennsieve/lambda-step-runtime:<version>.
+  use_lambda_step_runtime       = local.use_codebuild && var.lambda_step_runtime_version != ""
+  lambda_step_runtime_arn       = "arn:aws:ecr:${split(".", var.lambda_step_runtime_registry)[3]}:${split(".", var.lambda_step_runtime_registry)[0]}:repository/pennsieve/lambda-step-runtime"
+  lambda_step_runtime_parameter = "/${var.environment_name}/${var.service_name}/lambda-step-runtime-version"
   # Mirror for docker.io in buildkitd (build.sh): <registry>/<prefix>
   dockerhub_mirror = local.use_dockerhub_cache ? "${data.aws_caller_identity.current.account_id}.dkr.ecr.${data.aws_region.current_region.name}.amazonaws.com/${var.image_builder_dockerhub_cache_prefix}" : ""
 }
@@ -291,7 +294,19 @@ data "aws_iam_policy_document" "image_builder" {
   }
 
   dynamic "statement" {
-    for_each = local.lambda_step_runtime_image != "" ? [1] : []
+    for_each = local.use_lambda_step_runtime ? [1] : []
+    content {
+      # CodeBuild reads LAMBDA_STEP_RUNTIME_VERSION from the parameter at the
+      # start of every build, as the service role.
+      sid       = "LambdaStepRuntimeVersion"
+      effect    = "Allow"
+      actions   = ["ssm:GetParameters"]
+      resources = [aws_ssm_parameter.lambda_step_runtime_version[0].arn]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = local.use_lambda_step_runtime ? [1] : []
     content {
       # The runtime's layer image, pulled by the build's COPY --from (the
       # repository's own policy admits any principal; the identity needs
@@ -316,6 +331,26 @@ data "aws_iam_policy_document" "image_builder" {
       resources = [local.docker_hub_credentials_arn]
     }
   }
+}
+
+# The Lambda step runtime version every build adds (docs/builds.md). Terraform
+# only creates it, from lambda_step_runtime_version; a bump is a put-parameter
+# (the layer image must be in the registry first), picked up by the next build:
+#   aws ssm put-parameter --name /<env>/app-deploy-service/lambda-step-runtime-version \
+#     --type String --overwrite --value vX.Y.Z
+resource "aws_ssm_parameter" "lambda_step_runtime_version" {
+  count = local.use_lambda_step_runtime ? 1 : 0
+
+  name        = local.lambda_step_runtime_parameter
+  description = "Lambda step runtime version App Store image builds add (app-deploy-service, docs/builds.md)"
+  type        = "String"
+  value       = var.lambda_step_runtime_version
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+
+  tags = local.common_tags
 }
 
 resource "aws_codebuild_project" "image_builder" {
@@ -357,13 +392,23 @@ resource "aws_codebuild_project" "image_builder" {
       value = local.dockerhub_mirror
     }
 
-    environment_variable {
-      name  = "LAMBDA_STEP_RUNTIME_IMAGE"
-      value = local.lambda_step_runtime_image
+    # The Lambda step runtime: build.sh adds <registry>/pennsieve/lambda-step-runtime:<version>.
+    # The version is read from SSM when each build starts (a missing parameter
+    # fails the build), so neither is set when the runtime is off.
+    dynamic "environment_variable" {
+      for_each = local.use_lambda_step_runtime ? [1] : []
+      content {
+        name  = "LAMBDA_STEP_RUNTIME_REGISTRY"
+        value = var.lambda_step_runtime_registry
+      }
     }
-    environment_variable {
-      name  = "LAMBDA_STEP_RUNTIME_VERSION"
-      value = var.lambda_step_runtime_version
+    dynamic "environment_variable" {
+      for_each = local.use_lambda_step_runtime ? [1] : []
+      content {
+        name  = "LAMBDA_STEP_RUNTIME_VERSION"
+        type  = "PARAMETER_STORE"
+        value = aws_ssm_parameter.lambda_step_runtime_version[0].name
+      }
     }
 
     dynamic "environment_variable" {

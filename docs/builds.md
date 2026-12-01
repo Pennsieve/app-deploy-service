@@ -179,11 +179,27 @@ and command exactly as an ECS step would be run, and pushes the outputs. An
 app needs no Lambda-specific code. A node refuses to run an image without the
 label on Lambda ("rebuild the app").
 
-- `lambda_step_runtime_version` (Terraform) names the provisioner release
-  whose layer image, `<registry>/pennsieve/lambda-step-runtime:<version>` in
-  pennsieve-cc ECR, is used. Empty (the default), images are built without
-  it. Bump it when the provisioner releases a new runtime; images already
-  built keep the version they were built with, which the node accepts.
+- The SSM parameter `/<env>/app-deploy-service/lambda-step-runtime-version`
+  names the provisioner release whose layer image,
+  `<registry>/pennsieve/lambda-step-runtime:<version>` in pennsieve-cc ECR
+  (`lambda_step_runtime_registry`), is used. The CodeBuild project reads it
+  into `LAMBDA_STEP_RUNTIME_VERSION` when each build starts, and build.sh
+  composes the image from it and `LAMBDA_STEP_RUNTIME_REGISTRY`. Terraform
+  creates the parameter from `lambda_step_runtime_version` and then ignores
+  its value; that variable empty (the default), there is no parameter and
+  images are built without the runtime. Bump it when the provisioner
+  releases a new runtime, once the layer image for that version is in the
+  registry (a build whose `COPY --from` names a missing image fails); no
+  terraform apply, the next build uses it:
+
+  ```
+  aws ssm put-parameter --name /<env>/app-deploy-service/lambda-step-runtime-version \
+    --type String --overwrite --value vX.Y.Z
+  ```
+
+  Images already built keep the version they were built with, which the node
+  accepts. Changing `lambda_step_runtime_version` later does not change the
+  parameter.
 - build.sh reads the release's Dockerfile from a shallow clone of the context
   (the private-repo token goes to git through `GIT_ASKPASS`) and adds two
   lines at the end of the stage the build makes (`BUILD_TARGET`, else the
@@ -210,7 +226,8 @@ label on Lambda ("rebuild the app").
   switching to a plain base image and a normal entrypoint.
 - The CodeBuild role gets pull on the runtime's repository
   (`LambdaStepRuntimePull`); the repository's own policy admits any principal,
-  as the compute-node sidecars' do.
+  as the compute-node sidecars' do. It also gets `ssm:GetParameters` on the
+  version parameter (`LambdaStepRuntimeVersion`).
 - **kaniko builds get no runtime.** Environments still on `kaniko` must move
   to `codebuild` before their compute nodes are updated to a provisioner
   release that runs Lambda steps through the runtime.
