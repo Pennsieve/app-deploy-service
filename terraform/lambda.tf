@@ -5,7 +5,7 @@ resource "aws_lambda_function" "service_lambda" {
   description   = "App Deploy Service (image_tag: ${var.image_tag})"
   function_name = "${var.environment_name}-${var.service_name}-service-lambda-${data.terraform_remote_state.region.outputs.aws_region_shortname}"
   handler       = "bootstrap"
-  runtime       = "provided.al2"
+  runtime       = "provided.al2023"
   architectures = ["arm64"]
   role          = aws_iam_role.service_lambda_role.arn
   timeout       = 300
@@ -81,7 +81,7 @@ resource "aws_lambda_function" "status_lambda" {
   description   = "App Deploy Status Listener (image_tag: ${var.image_tag})"
   function_name = "${var.environment_name}-${var.service_name}-status-lambda-${data.terraform_remote_state.region.outputs.aws_region_shortname}"
   handler       = "bootstrap"
-  runtime       = "provided.al2"
+  runtime       = "provided.al2023"
   architectures = ["arm64"]
   role          = aws_iam_role.status_lambda_role.arn
   timeout       = 300
